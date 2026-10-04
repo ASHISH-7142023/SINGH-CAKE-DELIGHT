@@ -1324,19 +1324,7 @@ export async function registerRoutes(
   }
 
   // Admin export route for downloading Excel files directly
-  app.get("/api/admin/export/:table", async (req, res) => {
-    // Only allow admin via headers
-    const email = req.headers["x-admin-email"];
-    const password = req.headers["x-admin-password"];
-    
-    if (email !== process.env.ADMIN_EMAIL && email !== "admin@singhcakedelight.com") {
-      return res.status(403).json({ message: "Forbidden" });
-    }
-    
-    if (password !== process.env.ADMIN_PASSWORD) {
-      return res.status(403).json({ message: "Forbidden" });
-    }
-
+  app.get("/api/admin/export/:table", authAdmin, async (req: any, res: any) => {
     const { table } = req.params;
     const allowedTables = ["users", "products", "orders", "gallery_images"];
     if (!allowedTables.includes(table)) {
