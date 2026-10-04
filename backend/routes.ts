@@ -1323,6 +1323,63 @@ export async function registerRoutes(
     }
   }
 
+  // Admin export route for downloading Excel files directly
+  app.get("/api/admin/export/:table", async (req, res) => {
+    // Only allow admin via headers
+    const email = req.headers["x-admin-email"];
+    const password = req.headers["x-admin-password"];
+    
+    if (email !== process.env.ADMIN_EMAIL && email !== "admin@singhcakedelight.com") {
+      return res.status(403).json({ message: "Forbidden" });
+    }
+    
+    if (password !== process.env.ADMIN_PASSWORD) {
+      return res.status(403).json({ message: "Forbidden" });
+    }
+
+    const { table } = req.params;
+    const allowedTables = ["users", "products", "orders", "gallery_images"];
+    if (!allowedTables.includes(table)) {
+      return res.status(400).json({ message: "Invalid table name" });
+    }
+
+    try {
+      const { db } = await import("./db.js");
+      const schema = await import("../shared/schema.js");
+      
+      let rows: any[] = [];
+      if (table === "users") {
+        rows = await db.select().from(schema.users);
+      } else if (table === "products") {
+        rows = await db.select().from(schema.products);
+      } else if (table === "gallery_images") {
+        rows = await db.select().from(schema.galleryImages);
+      } else if (table === "orders") {
+        const dbRows = await db.select().from(schema.orders);
+        rows = dbRows.map(r => ({
+          ...r,
+          customImage: r.customImage ? "Base64 Image Data (omitted for Excel)" : null
+        }));
+      }
+
+      // Convert to Excel workbook
+      const XLSX = (await import("xlsx")).default;
+      const workbook = XLSX.utils.book_new();
+      const worksheet = XLSX.utils.json_to_sheet(rows);
+      XLSX.utils.book_append_sheet(workbook, worksheet, table);
+
+      // Generate buffer
+      const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
+
+      res.setHeader("Content-Disposition", `attachment; filename="${table}.xlsx"`);
+      res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      res.send(buffer);
+    } catch (err: any) {
+      console.error(`Failed to export table ${table}:`, err);
+      res.status(500).json({ message: "Failed to generate Excel file" });
+    }
+  });
+
   // Seed on startup
   seedDatabase();
 

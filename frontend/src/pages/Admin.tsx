@@ -194,6 +194,36 @@ export default function Admin() {
     setOrders([]);
   };
 
+  const handleDownloadExcel = async (table: string) => {
+    setIsLoading(true);
+    setError("");
+    try {
+      const emailVal = localStorage.getItem("admin_email") || "";
+      const token = localStorage.getItem("admin_session") || "";
+      const res = await fetch(`/api/admin/export/${table}`, {
+        headers: {
+          "x-admin-email": emailVal,
+          "x-admin-password": token
+        }
+      });
+      if (!res.ok) throw new Error(`Failed to download ${table} data.`);
+      
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${table}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err: any) {
+      setError(err.message || "Failed to download");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const handleUpdateStatus = async (orderId: number, newStatus: string) => {
     const token = localStorage.getItem("admin_session") || "";
     const emailVal = localStorage.getItem("admin_email") || "";
@@ -582,6 +612,28 @@ export default function Admin() {
                 </button>
               ))}
             </div>
+          </div>
+          
+          {/* Download Buttons */}
+          <div className="flex items-center gap-2">
+            <Button 
+              variant="outline" 
+              size="sm" 
+              onClick={() => handleDownloadExcel('orders')} 
+              disabled={isLoading}
+              className="rounded-lg border-border/60 hover:bg-primary/10 hover:text-primary transition-colors text-xs h-8"
+            >
+              Download Orders (.xlsx)
+            </Button>
+            <Button 
+              variant="outline" 
+              size="sm" 
+              onClick={() => handleDownloadExcel('users')} 
+              disabled={isLoading}
+              className="rounded-lg border-border/60 hover:bg-primary/10 hover:text-primary transition-colors text-xs h-8"
+            >
+              Download Users (.xlsx)
+            </Button>
           </div>
         </div>
 
