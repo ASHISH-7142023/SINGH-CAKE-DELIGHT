@@ -59,33 +59,33 @@ The application uses a modern, highly-integrated TypeScript stack spanning clien
 
 ```mermaid
 flowchart TD
-    %% Styling
-    classDef default fill:#FFFDF6,stroke:#D946EF,stroke-width:1px,color:#2D1E17;
-    classDef actor fill:#FDF2FF,stroke:#D946EF,stroke-width:2px,font-weight:bold,color:#D946EF;
-    classDef system fill:#FFF5F5,stroke:#DC2626,stroke-width:1.5px,color:#DC2626;
+    classDef actor fill:#FDF2FF,stroke:#D946EF,stroke-width:2px,font-weight:bold,color:#9D174D
+    classDef system fill:#FFF5F5,stroke:#DC2626,stroke-width:1.5px,color:#991B1B
+    classDef process fill:#FFFDF6,stroke:#D946EF,stroke-width:1px,color:#2D1E17
 
-    subgraph Customer Workflow
-        C_Start([Customer Auth]) --> C_Browse[Browse Menu & Gallery]
-        C_Browse --> C_Form[Fill Booking Form]
-        C_Form --> C_Val{"Validate Schedule<br>(Date >= Today+4 Days & Time 7 AM - 8 PM)"}
-        C_Val -- Invalid --> C_Form
-        C_Val -- Valid --> C_Save[Save Order & Trigger Cloud / Excel Sync]
-        C_Save --> C_Confirm[Order Submitted Toast]
-        C_Confirm --> C_WA[WhatsApp Order Finalization Redirect]
+    subgraph Customer["Customer Workflow"]
+        C_Start(["Customer Auth: Email or Google Sign-In"]) --> C_Browse["Browse Menu & Gallery"]
+        C_Browse --> C_Form["Fill Booking Form & Upload Custom Photo"]
+        C_Form --> C_Val{"Validate Date >= +4 Days & Time 7 AM - 8 PM"}
+        C_Val -- "Invalid" --> C_Form
+        C_Val -- "Valid" --> C_Save["Save Order to Supabase & Sync Google Sheets"]
+        C_Save --> C_Confirm["Order Confirmation Email & Toast"]
+        C_Confirm --> C_WA["WhatsApp Order Finalization Redirect"]
     end
 
-    subgraph Admin Management Loop
-        A_Start([Admin Login]) --> A_Alert[Email Security Alert Dispatched]
-        A_Alert --> A_Dash[Access Dashboard]
-        A_Dash --> A_Manage[Manage Catalog / Gallery Images]
-        A_Orders[Track Live Orders Grid]
-        A_Orders --> A_Update[Change Order Status]
-        A_Orders --> A_Contact[Contact Customer via Pre-filled WA Link]
-        A_Dash --> A_Backup[Sync & Download Tables as Excel Spreadsheets]
+    subgraph Admin["Admin Management Loop"]
+        A_Start(["Admin Login"]) --> A_Alert["Security Alert Email Sent"]
+        A_Alert --> A_Dash["Access Admin Dashboard"]
+        A_Dash --> A_Orders["Track & Filter Live Orders"]
+        A_Orders --> A_Update["Update Status: Pending / Completed"]
+        A_Update --> A_Email["Send Customer Order Completion Email"]
+        A_Orders --> A_Contact["Contact Customer via WhatsApp"]
+        A_Dash --> A_Backup["Download Live Orders & Users as .xlsx"]
     end
 
-    class C_Start,A_Start actor;
-    class C_Val,A_Alert system;
+    class C_Start,A_Start actor
+    class C_Val,A_Alert system
+    class C_Browse,C_Form,C_Save,C_Confirm,C_WA,A_Dash,A_Orders,A_Update,A_Email,A_Contact,A_Backup process
 ```
 
 ### 1. How Ordering Works (Step-by-Step Customer Journey)
@@ -97,36 +97,31 @@ flowchart TD
 Here is a simple, step-by-step walkthrough of how a customer orders a cake on Singh Cake Delight:
 
 1. **Account Login or Sign-up**: 
-   - A customer visits the bakery website and is guided to log in or create a quick account (using their email and password) so their order details and booking history are saved safely.
+   - A customer visits the bakery website and logs in or creates an account using **Email & Password** or **Google Sign-In** (new Google users also provide their phone number so the baker can reach them), with **OTP password recovery** available if needed.
 2. **Browsing the Catalog**: 
-   - Once logged in, they can browse the premium cake catalog, view the gallery, and select custom configuration menus.
+   - Once logged in, they can browse the cake catalog, explore the Cake Gallery, and view their past order history.
 3. **Configuring the Cake**: 
-   - The customer fills out a simple form to choose their cake flavor, select size/tiers, describe modifications, and upload a photo of their desired custom design.
+   - The customer fills out the booking form to choose their cake, add customization notes, describe modifications, and optionally upload a custom reference photo.
 4. **Selecting a Delivery Date & Time**: 
    - The customer picks when they want to receive the cake:
-     - **Preparation Rule**: The delivery date must be at least **4 days in advance** so the bakers have time to prepare custom designs.
-     - **Delivery Hours**: Times must fall within bakery hours (**7:00 AM to 8:00 PM**).
+     - **Preparation Rule**: The pickup/delivery date must be at least **4 days in advance** so the bakers have time to prepare custom designs.
+     - **Pickup Hours**: Times must fall within bakery hours (**7:00 AM to 8:00 PM**).
 5. **Placing the Order**: 
    - The customer clicks **Place Order**. Behind the scenes, the website automatically:
-     - Saves the order in the bakery database.
-     - Syncs details to the bakery's live **Google Sheet**.
-     - Updates the local **Excel Spreadsheet** logs.
+     - Saves the order in the **PostgreSQL (Supabase)** database.
+     - Syncs details to the bakery's live **Google Sheet** (and local `.xlsx` exports during local runs).
      - Sends a confirmation **email receipt** directly to the customer's inbox.
 6. **Finalizing on WhatsApp**: 
-   - The website redirects the customer to WhatsApp with a pre-written message containing their Order ID. Sending this text lets the baker verify payment and finalize customization details directly with the customer.
+   - The website redirects the customer to WhatsApp with a pre-written message containing their Order ID. Sending this message lets the baker verify payment and finalize customization details directly with the customer.
 
 ### 2. Admin Security & Dashboard Loop
-*   **Admin Shield**: The Admin Dashboard is restricted to a dedicated email. Upon successful authentication:
-    *   **Email Alert Dispatch**: The server geolocates the incoming IP address (using IP-API), parses the device User-Agent, formats the timestamps into Indian Standard Time (IST), and emails a stylized security alert to the admin inbox.
-    *   **Secure OTP Loop**: Forgotten admin passwords trigger a 6-digit verification code sent via Nodemailer. Once verified, the server hashes the new password using scrypt, updates the database, writes it directly back to the secure `.env` file, and pushes it to active memory.
-
-### 3. Admin Dashboard Control Loop
-*   **Live Order Tracking Grid**: Displayed in a responsive table layout. Admins can view order states, details, custom notes, and click customer references to open a fullscreen image preview overlay.
-*   **Status Management**: Admins can change order status (Pending ⇄ Completed) with a single click, or permanently delete requests.
-*   **Art Catalog & Gallery Control**: Admins can add, edit, or delete items directly from the catalog (which updates the customer menu in real-time) and manage the home gallery images.
-*   **Database Excel Backups & Settings**:
-    *   **Auto Sync**: Database updates automatically sync to Excel and Google Sheets tables.
-    *   **Configuration Manager**: Allows resetting passwords and checking active system logs inside the browser.
+*   **Admin Shield**: The Admin Dashboard (`/admin`) is restricted to the official admin email and authenticated via admin headers:
+    *   **Email Alert Dispatch**: On login, the server geolocates the incoming IP address (via `ip-api.com`), parses the device User-Agent, formats timestamps in Indian Standard Time (IST), and emails a security alert to the admin inbox.
+    *   **Secure OTP Loop**: Forgotten admin passwords trigger a 6-digit verification code sent via Nodemailer. Once verified, the server hashes the new password using `scrypt`, updates the database, and syncs active credentials.
+*   **Live Order Tracking Grid**: Displayed in a responsive table with status filters (`All`, `Pending`, `Completed`). Admins can inspect custom notes, preview uploaded customer reference images fullscreen, contact customers on WhatsApp, toggle order status (`Pending` / `Completed` — marking completed emails the customer with pickup location details), or delete orders.
+*   **Live Excel & Cloud Backups**:
+    *   **On-Demand Excel Export**: The Admin Dashboard provides **Download Orders (.xlsx)** and **Download Users (.xlsx)** buttons powered by `/api/admin/export/:table` to generate and download fresh spreadsheets directly from Supabase in production.
+    *   **Google Sheets Auto-Sync**: Database mutations automatically sync tables to the configured Google Spreadsheet.
 
 ---
 
@@ -185,8 +180,15 @@ Create a `.env` file in the root directory:
 # Administrative Password
 ADMIN_PASSWORD=your_secure_password_here
 
+# Session Cookie Secret
+SESSION_SECRET=your_random_session_secret_here
+
 # PostgreSQL Database Connection URL (required)
 DATABASE_URL="postgresql://username:password@hostname:5432/database"
+
+# Google OAuth (required for Google Sign-In)
+GOOGLE_CLIENT_ID="your_google_oauth_client_id.apps.googleusercontent.com"
+VITE_GOOGLE_CLIENT_ID="your_google_oauth_client_id.apps.googleusercontent.com"
 
 # Google Sheets Integration (required for Sheets sync, optional for core features)
 GOOGLE_SPREADSHEET_ID="your_google_sheet_id_here"
@@ -201,7 +203,7 @@ SMTP_PASS=your_app_password
 EMAIL_FROM=singhcakedelight1981.official@gmail.com
 ```
 > [!NOTE]
-> If SMTP environment variables are left empty, the server will gracefully fall back to local file logging. All emails (e.g., OTP codes, login alerts) will be logged to [sent_emails.log](file:///d:/ASHISH%20GITHUB/SINGH-CAKE-DELIGHT/sent_emails.log) inside the project root for local testing.
+> If SMTP environment variables are left empty, the server will gracefully fall back to local file logging. All emails (e.g., OTP codes, login alerts) will be logged to [`sent_emails.log`](sent_emails.log) inside the project root for local testing.
 
 ### 2. Installation
 Install project dependencies:
@@ -220,7 +222,7 @@ Launch the full-stack development environment (Vite HMR + Express server):
 ```bash
 npm run dev
 ```
-Open your browser and navigate to `http://localhost:5000` to preview the site.
+Open your browser and navigate to `http://localhost:3000` (or the configured `PORT`) to preview the site.
 
 ---
 
@@ -229,7 +231,7 @@ Open your browser and navigate to `http://localhost:5000` to preview the site.
 This application is fully optimized for serverless hosting on **Vercel** with a decoupled frontend/backend router configuration.
 
 ### Vercel Routing Configuration (`vercel.json`)
-The routing configuration is managed by the root [`vercel.json`](file:///d:/ASHISH%20GITHUB/SINGH-CAKE-DELIGHT/vercel.json):
+The routing configuration is managed by the root [`vercel.json`](vercel.json):
 *   Routes `/api/*` requests directly to the serverless function handler (`backend/index.ts`).
 *   Serves compiled frontend static assets natively at the CDN level.
 *   Enforces fallback routing to `/index.html` to support React client-side routing.
