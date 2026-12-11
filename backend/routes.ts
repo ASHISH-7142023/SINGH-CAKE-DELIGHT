@@ -3,11 +3,11 @@ import type { Server } from "http";
 import { storage } from "./storage.js";
 import { api } from "../shared/routes.js";
 import { rateLimit } from "express-rate-limit";
-import { insertOrderSchema, insertUserSchema, products } from "../shared/schema.js";
+import { insertOrderSchema, insertUserSchema, products, galleryImages } from "../shared/schema.js";
 import { hashPassword, comparePasswords } from "./auth.js";
 import { sendEmailNotification } from "./email.js";
 import { db } from "./db.js";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import fs from "fs";
 import path from "path";
 import { OAuth2Client } from "google-auth-library";
@@ -1137,10 +1137,38 @@ export async function registerRoutes(
     }
   });
 
+  const REMOVED_GALLERY_IMAGES = new Set([
+    "Scarlet_Heart_Anniversary_Cake.jpg",
+    "The_Pineapple_Abstract_Shard_Cake.jpg",
+    "The_Sunshine_Clown_Carnival_Cake.jpg",
+    "Blushing_Bouquet_Anniversary_Two-Tier_Cake.jpg",
+    "Mint_Carnival_Sprinkle_Cake.jpg",
+  ]);
+
+  function partitionGalleryImages<T extends { id: number; imageUrl: string }>(images: T[]) {
+    const sorted = [...images].sort((a, b) => a.id - b.id);
+    const seen = new Set<string>();
+    const unique: T[] = [];
+    const duplicateIds: number[] = [];
+
+    for (const img of sorted) {
+      if (REMOVED_GALLERY_IMAGES.has(img.imageUrl)) continue;
+      if (seen.has(img.imageUrl)) {
+        duplicateIds.push(img.id);
+      } else {
+        seen.add(img.imageUrl);
+        unique.push(img);
+      }
+    }
+
+    return { unique, duplicateIds };
+  }
+
   app.get(api.gallery.list.path, async (req, res) => {
     try {
       const images = await storage.getGalleryImages();
-      res.json(images);
+      const { unique } = partitionGalleryImages(images);
+      res.json(unique);
     } catch (err) {
       console.error(err);
       res.status(500).json({ message: "Internal server error" });
@@ -1220,7 +1248,13 @@ export async function registerRoutes(
       }
 
 
-      const existingGallery = await storage.getGalleryImages();
+      await db.delete(galleryImages).where(inArray(galleryImages.imageUrl, Array.from(REMOVED_GALLERY_IMAGES)));
+      const allGallery = await storage.getGalleryImages();
+      const { unique: existingGallery, duplicateIds } = partitionGalleryImages(allGallery);
+      if (duplicateIds.length > 0) {
+        await db.delete(galleryImages).where(inArray(galleryImages.id, duplicateIds));
+        console.log(`[SEED] Removed ${duplicateIds.length} duplicate gallery images from database.`);
+      }
       const targetGallery = [
         { imageUrl: "ButterScotch-cake (2).jpeg", altText: "Chocolate Drip Cake" },
         { imageUrl: "cup-cake2.jpeg", altText: "Cup Cake" },
@@ -1298,22 +1332,18 @@ export async function registerRoutes(
         { imageUrl: "Patriotic_Pride_Sponge_Cake.jpg", altText: "Patriotic Pride Sponge Cake" },
         { imageUrl: "Royal_Fairy_Tale_Tiered_Cake.jpg", altText: "Royal Fairy Tale Tiered Cake" },
         { imageUrl: "Royal_Lavender_Ribbon_Cake.jpg", altText: "Royal Lavender Ribbon Cake" },
-        { imageUrl: "Scarlet_Heart_Anniversary_Cake.jpg", altText: "Scarlet Heart Anniversary Cake" },
-        { imageUrl: "The_Pineapple_Abstract_Shard_Cake.jpg", altText: "The Pineapple Abstract Shard Cake" },
-        { imageUrl: "The_Sunshine_Clown_Carnival_Cake.jpg", altText: "The Sunshine Clown Carnival Cake" },
         { imageUrl: "Vanilla_Peach_Blossom_Cake.jpg", altText: "Vanilla Peach Blossom Cake" },
         { imageUrl: "White_Forest_Elegance_Cake.jpg", altText: "White Forest Elegance Cake" },
         { imageUrl: "Amour_Blossom_Heart_Cake.jpg", altText: "Amour Blossom Heart Cake" },
-        { imageUrl: "Blushing_Bouquet_Anniversary_Two-Tier_Cake.jpg", altText: "Blushing Bouquet Anniversary Two Tier Cake" },
         { imageUrl: "Blushing_Carnival_Rosewood_Cake.jpg", altText: "Blushing Carnival Rosewood Cake" },
-        { imageUrl: "Mint_Carnival_Sprinkle_Cake.jpg", altText: "Mint Carnival Sprinkle Cake" },
         { imageUrl: "Onyx_Velvet_Blue_Rose_Cake.jpg", altText: "Onyx Velvet Blue Rose Cake" },
         { imageUrl: "Pink_Ribbon_Rosette_Cake.jpg", altText: "Pink Ribbon Rosette Cake" }
       ];
 
+      const existingGalleryUrls = new Set(existingGallery.map(g => g.imageUrl));
       for (const item of targetGallery) {
-        const hasImage = existingGallery.some(g => g.imageUrl === item.imageUrl);
-        if (!hasImage) {
+        if (!existingGalleryUrls.has(item.imageUrl)) {
+          existingGalleryUrls.add(item.imageUrl);
           await storage.createGalleryImage(item);
           console.log(`[SEED] Dynamically added ${item.imageUrl} to gallery database.`);
         }
